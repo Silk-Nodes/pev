@@ -81,13 +81,14 @@ export const metadata: Metadata = {
   },
 };
 
-// Dynamic rendering on each request. We tried `revalidate = 300` (ISR)
-// originally, but that forces Next.js to prerender at build time, and
-// the heaviest query (top methods, scans ~10M tx_executions rows over
-// 7 days) blew past the 60s build timeout. SSR-on-request is fine for
-// this page: the queries take 1-3s warm and the page is cached at the
-// CDN edge by Cloudflare.
-export const dynamic = "force-dynamic";
+// Cached (ISR), re-rendered at most every 5 minutes. This used to be
+// rendered on every request because ISR prerenders at build time and the
+// old live query blew the 60s build timeout. The page now reads only
+// analytics_cache (a few ms), so a build-time render is cheap; what is
+// slow is rendering the page itself (1 to 13s measured 2026-12-10), and
+// that now happens in the background instead of in front of a visitor.
+// The data behind it refreshes far less often than every 5 minutes.
+export const revalidate = 300;
 
 export default async function AnalyticsPage() {
   // Cache read ONLY. This page must never aggregate on a request.

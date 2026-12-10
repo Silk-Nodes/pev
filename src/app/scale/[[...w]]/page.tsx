@@ -22,7 +22,16 @@ import SiteFooter from "@/components/site/SiteFooter";
  * See [[pev-db-contention]].
  */
 
-export const dynamic = "force-dynamic";
+// Cached (ISR): the page reads one precomputed growth_cache row, but
+// rendering the charts takes about 4s, so it is rendered at most once
+// per window every 5 minutes and served from cache in between.
+export const revalidate = 300;
+
+// One cached page per window. /scale?w=<n> is rewritten here in
+// next.config.ts, so old links still land on a cached copy.
+export function generateStaticParams() {
+  return [{ w: [] }, { w: ["7"] }, { w: ["30"] }, { w: ["90"] }, { w: ["365"] }, { w: ["all"] }];
+}
 
 export const metadata: Metadata = {
   title: { absolute: "Monad at scale: throughput, contracts, and parallelism" },
@@ -53,11 +62,11 @@ const compact = (n: number) =>
   : n >= 1_000 ? `${Math.round(n / 1000)}K` : `${n}`;
 
 export default async function ScalePage({
-  searchParams,
+  params,
 }: {
-  searchParams: Promise<{ w?: string }>;
+  params: Promise<{ w?: string[] }>;
 }) {
-  const { w } = await searchParams;
+  const w = (await params).w?.[0];
   let got: { data: GrowthData; refreshedAt: Date } | null = null;
   try {
     got = await getCachedGrowth();
@@ -188,9 +197,9 @@ function Report({
       }}>
         <span className="pev-eyebrow" style={{ marginRight: 4 }}>Window</span>
         {choices.map((n) => (
-          <WindowBtn key={n} href={`/scale?w=${n}`} label={`${n}d`} on={!isAll && active === n} />
+          <WindowBtn key={n} href={`/scale/${n}`} label={`${n}d`} on={!isAll && active === n} />
         ))}
-        <WindowBtn href="/scale?w=all" label={`all (${all.length}d)`} on={isAll} />
+        <WindowBtn href="/scale/all" label={`all (${all.length}d)`} on={isAll} />
         {data.history?.firstDay && (
           <span style={{ fontFamily: themeA.mono, fontSize: 11, color: themeA.subtle, marginLeft: 4 }}>
             pev has indexed from {data.history.firstDay}

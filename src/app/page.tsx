@@ -5,6 +5,8 @@ import LiveBlockFeed from "@/components/parallel/LiveBlockFeed";
 import SiteHeader from "@/components/site/SiteHeader";
 import SiteFooter from "@/components/site/SiteFooter";
 import SearchBox from "@/components/site/SearchBox";
+import HeroSearch from "@/components/site/HeroSearch";
+import { Suspense } from "react";
 import Link from "next/link";
 import {
   getRecentBlocks,
@@ -17,25 +19,18 @@ import {
 import { resolveContract, resolveManyContracts } from "@/lib/enrichment";
 import type { Metadata } from "next";
 
-// Dynamic so we can mark error-state URLs (?q_error=1) as noindex without
-// polluting Google's index when /go bounces an unparseable search back here.
-export async function generateMetadata({
-  searchParams,
-}: {
-  searchParams?: Promise<{ q_error?: string }>;
-}): Promise<Metadata> {
-  const params = (await searchParams) ?? {};
-  const isErrorState = params.q_error === "1";
-  return {
-    title: "pev: Parallel Execution Visualizer for Monad",
-    description:
-      "Is your contract killing parallelism? Paste a block. pev reconstructs the execution graph, surfaces storage contention, and tells you which slots are costing you throughput.",
-    ...(isErrorState && { robots: { index: false, follow: false } }),
-  };
-}
+export const metadata: Metadata = {
+  title: "pev: Parallel Execution Visualizer for Monad",
+  description:
+    "Is your contract killing parallelism? Paste a block. pev reconstructs the execution graph, surfaces storage contention, and tells you which slots are costing you throughput.",
+};
 
-// Refresh every 5s so the live feed feels live without hammering the DB
-export const revalidate = 5;
+// Cached (ISR), re-rendered at most every 15s. The live block feed and
+// status tick update in the browser on their own, so the server render
+// only has to keep the hero card and chips fresh. The page reads no query
+// string on the server (HeroSearch does that in the browser), so it can be
+// served from cache instead of rendered per visitor.
+export const revalidate = 15;
 
 interface HeroCardData {
   block: number;
@@ -58,16 +53,7 @@ interface HeroCardData {
  * single live trace if no blocks are indexed yet (helpful for brand-new
  * setups where the indexer hasn't run).
  */
-export default async function PEVLanding({
-  searchParams,
-}: {
-  searchParams?: Promise<{ q_error?: string; q?: string }>;
-}) {
-  // /go bounces unparseable input back here with q_error=1 and the original
-  // string echoed in q. We surface a small inline error so the user sees
-  // why the search did nothing instead of being silently reset.
-  const params = (await searchParams) ?? {};
-  const queryError = params.q_error === "1" ? (params.q ?? "") : null;
+export default async function PEVLanding() {
   // ─── 1. Get recent indexed blocks + top bottleneck contracts ────
   // Two queries in parallel:
   //   • recent blocks → live feed + hero card
@@ -227,33 +213,9 @@ export default async function PEVLanding({
           {/* Search, contract-first to match the H1 promise. The smart-
               search at /go auto-detects address vs block # vs tx hash,
               so the same input still works for everything. */}
-          {queryError && (
-            <div
-              role="alert"
-              style={{
-                marginTop: 32,
-                maxWidth: 640,
-                padding: "10px 14px",
-                background: `${themeA.status.source}14`,
-                border: `1px solid ${themeA.status.source}55`,
-                borderRadius: themeA.radius,
-                fontFamily: themeA.mono,
-                fontSize: 12,
-                color: themeA.text,
-              }}
-            >
-              <span style={{ color: themeA.status.sourceText }}>Couldn't parse</span>{" "}
-              <span style={{ color: themeA.muted }}>"{queryError}"</span>
-              <span style={{ color: themeA.subtle }}>
-                {" "}, try a block number, a contract address (0x + 40 hex), or a tx hash (0x + 64 hex).
-              </span>
-            </div>
-          )}
-          <SearchBox
-            variant="hero"
-            autoFocus
-            defaultValue={queryError ?? ""}
-          />
+          <Suspense fallback={<SearchBox variant="hero" autoFocus />}>
+            <HeroSearch />
+          </Suspense>
 
           {/* Chips, three live contracts that are actively killing
               parallelism right now. Proves the H1 promise without making

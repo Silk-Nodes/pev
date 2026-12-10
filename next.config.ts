@@ -103,7 +103,33 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      // /go bounces an unparseable search back to /?q_error=1&q=...
+      // The landing page is cached (ISR) and cannot read the query
+      // string on the server, so the noindex for that error state is
+      // set here as a header instead of in generateMetadata.
+      {
+        source: "/",
+        has: [{ type: "query", key: "q_error", value: "1" }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
     ];
+  },
+
+  // /scale is cached per window at /scale/<n> (see app/scale/[[...w]]).
+  // Old links carry the window as ?w=<n>; serve them from the same
+  // cached page without a redirect.
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/scale",
+          has: [{ type: "query", key: "w", value: "(?<w>[a-z0-9]+)" }],
+          destination: "/scale/:w",
+        },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
 };
 
